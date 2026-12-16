@@ -225,6 +225,7 @@ public class ContentExtractor {
         removeNoiseByAttributes(container, total);
         cutAfterNoiseHeadings(container, total);
         removeLinkHeavyBlocks(container, total);
+        RepeatedTextRemover.remove(container);
         cleanImages(container);
         pruneEmpty(container);
         MetadataMarker.mark(container);

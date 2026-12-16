@@ -345,7 +345,17 @@ class ContentExtractorTest {
         assertThat(ContentExtractor.firstImageUrl(html, "https://blog.com/p")).isEqualTo("https://blog.com/post.jpg");
     }
 
-    private static final String META_BODY = "<p>Un buen día, hace mucho tiempo, un aborigen australiano lanzó un bumerán con tanta fuerza.</p>".repeat(12);
+    private static final String META_BODY = body(0, 12);
+
+    /** Distinct body paragraphs: identical ones would be dropped as repeated text. */
+    private static String body(int from, int count) {
+        StringBuilder html = new StringBuilder();
+        for (int i = from; i < from + count; i++) {
+            html.append("<p>Un buen día, hace mucho tiempo (").append(i)
+                    .append("), un aborigen australiano lanzó un bumerán con tanta fuerza.</p>");
+        }
+        return html.toString();
+    }
 
     private static String asides(String html) {
         return org.jsoup.Jsoup.parse(html).select("aside").text();
@@ -390,9 +400,101 @@ class ContentExtractorTest {
         assertThat(clean).doesNotContain("<aside>");
     }
 
+    private static final String QUOTE = "Siempre defienden lo público defendiendo exclusivamente lo suyo";
+    private static final String SOURCE = "<p>Ahora defienden su sueldo y su solaz. Son tremendos: siempre defienden lo público "
+            + "defendiendo exclusivamente lo suyo. Y lo hacen con gran convicción.</p>";
+    private static final String FILLER = "<p>" + "Un párrafo corriente del artículo, el primero. ".repeat(6) + "</p>";
+    private static final String FILLER_2 = "<p>" + "Otro párrafo corriente, distinto del anterior. ".repeat(6) + "</p>";
+    private static final String FIRST = "Es verdad que los profesores de huelga están pidiendo algo justo: ser felices, como todos.";
+    private static final String SECOND = "Trabajar poco y ganar mucho es lo que normalmente asociamos con la felicidad completa.";
+
+    private String extractBody(String body) {
+        return extractor.extract("<html><body><article>" + body + "</article></body></html>", "https://a.com/x").html();
+    }
+
+    private static int occurrences(String text, String needle) {
+        return text.split(java.util.regex.Pattern.quote(needle), -1).length - 1;
+    }
+
+    @Test
+    void dropsAPullQuoteThatRepeatsTheParagraphBeforeIt() {
+        String clean = extractBody(FILLER + SOURCE + "<p class=\"bodyObject bodyBlockquote\">" + QUOTE + "</p>" + FILLER_2);
+
+        assertThat(clean).doesNotContain(QUOTE).contains("siempre defienden lo público defendiendo exclusivamente lo suyo");
+        assertThat(clean).contains("Y lo hacen con gran convicción.");
+    }
+
+    @Test
+    void dropsAPullQuotePlacedBeforeItsParagraphAndKeepsTheParagraphInPlace() {
+        String clean = extractBody(FILLER + "<p>" + QUOTE + "</p>" + SOURCE + FILLER_2);
+
+        assertThat(clean).doesNotContain(QUOTE);
+        assertThat(clean.indexOf("Son tremendos")).isGreaterThan(clean.indexOf("Un párrafo")).isLessThan(clean.indexOf("Otro párrafo"));
+    }
+
+    @Test
+    void dropsATeaserCopyOfTheOpeningAtTheEndAndKeepsTheOpeningOnTop() {
+        String clean = extractBody("<div class=\"news-body-complete\"><p>" + FIRST + "</p><p>" + SECOND + "</p>" + FILLER
+                + "</div><div class=\"news-body-summary\"><p>" + FIRST + "</p><p>" + SECOND.substring(0, 60) + "</p></div>");
+
+        assertThat(occurrences(clean, FIRST)).isEqualTo(1);
+        assertThat(occurrences(clean, SECOND.substring(0, 60))).isEqualTo(1);
+        assertThat(clean.indexOf(FIRST)).isLessThan(clean.indexOf("Un párrafo"));
+        assertThat(clean).contains(SECOND);
+    }
+
+    @Test
+    void betweenExactCopiesWithoutMarkupTheFirstOneStays() {
+        String clean = extractBody("<p>" + FIRST + "</p>" + FILLER + "<p>" + FIRST + "</p>");
+
+        assertThat(occurrences(clean, FIRST)).isEqualTo(1);
+        assertThat(clean.indexOf(FIRST)).isLessThan(clean.indexOf("Un párrafo"));
+    }
+
+    @Test
+    void betweenExactCopiesTheOneMarkedAsAQuoteGoesEvenWhenItComesFirst() {
+        String clean = extractBody("<blockquote>" + FIRST + "</blockquote>" + FILLER + "<p>" + FIRST + "</p>");
+
+        assertThat(occurrences(clean, FIRST)).isEqualTo(1);
+        assertThat(clean).doesNotContain("<blockquote>");
+        assertThat(clean.indexOf(FIRST)).isGreaterThan(clean.indexOf("Un párrafo"));
+    }
+
+    @Test
+    void neverRemovesShortLinesEvenWhenTheyRepeat() {
+        String clean = extractBody("<p>Existe, de milagro, un buen profesor.</p>" + FILLER
+                + "<p>Existe, de milagro, un buen profesor.</p>");
+
+        assertThat(occurrences(clean, "Existe, de milagro, un buen profesor.")).isEqualTo(2);
+    }
+
+    @Test
+    void keepsTwoDifferentParagraphsThatShareASentence() {
+        String clean = extractBody("<p>Primero lo dijo él. " + FIRST + "</p>" + FILLER + "<p>" + FIRST + " Luego lo repitió ella.</p>");
+
+        assertThat(clean).contains("Primero lo dijo él.").contains("Luego lo repitió ella.");
+        assertThat(occurrences(clean, FIRST)).isEqualTo(2);
+    }
+
+    @Test
+    void matchesWholeWordsOnly() {
+        String partial = "he quick brown fox jumps over the lazy dog once again today";
+        String clean = extractBody("<p>The quick brown fox jumps over the lazy dog once again today, really.</p>" + FILLER
+                + "<p>" + partial + "</p>");
+
+        assertThat(clean).contains("<p>" + partial + "</p>");
+    }
+
+    @Test
+    void neverRemovesABlockWithAnImage() {
+        String clean = extractBody(SOURCE + FILLER + "<p><img src=\"https://a.com/photo.jpg\" width=\"600\">" + QUOTE + "</p>");
+
+        assertThat(clean).contains("photo.jpg").contains(QUOTE);
+    }
+
     @Test
     void leavesAByLikeLineInTheMiddleOfTheArticleAlone() {
-        String html = "<html><body><article>" + META_BODY.repeat(4) + "<p>Por Juan Pérez</p>" + META_BODY.repeat(4)
+        String html = "<html><body><article>" + body(0, 48) + "<p>Por Juan Pérez</p>" + body(48, 48)
                 + "</article></body></html>";
 
         assertThat(extractor.extract(html, "https://a.com/x").html()).doesNotContain("<aside>");
