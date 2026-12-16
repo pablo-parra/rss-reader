@@ -78,6 +78,10 @@ public class ContentExtractor {
             "div", "section", "p", "ul", "ol", "li", "span", "figure", "figcaption", "a", "blockquote", "header",
             "h2", "h3", "h4", "h5", "h6", "strong", "em", "b", "i");
 
+    private static final Set<String> INLINE_TAGS = Set.of(
+            "a", "span", "strong", "em", "b", "i", "u", "s", "br", "code", "sub", "sup", "small", "mark", "abbr",
+            "cite", "q", "time", "del", "ins");
+
     private static final Safelist SAFELIST = Safelist.relaxed()
             .addTags("figure", "figcaption", "aside")
             .addEnforcedAttribute("a", "rel", "nofollow noopener noreferrer")
@@ -225,6 +229,7 @@ public class ContentExtractor {
         removeNoiseByAttributes(container, total);
         cutAfterNoiseHeadings(container, total);
         removeLinkHeavyBlocks(container, total);
+        restoreParagraphs(container);
         RepeatedTextRemover.remove(container);
         cleanImages(container);
         pruneEmpty(container);
@@ -304,6 +309,19 @@ public class ContentExtractor {
             int linkLength = links.stream().mapToInt(link -> link.text().length()).sum();
             if ((double) linkLength / length > LINK_DENSITY_LIMIT) {
                 element.remove();
+            }
+        }
+    }
+
+    /**
+     * archive.ph snapshots (and some sites) render paragraphs as plain {@code div}s. A div that holds only text and
+     * inline markup is a paragraph, so it becomes a {@code p}: it gets paragraph spacing and the repeated-text check.
+     */
+    private static void restoreParagraphs(Element container) {
+        for (Element div : container.select("div")) {
+            if (div != container && !div.text().isBlank()
+                    && div.children().stream().allMatch(child -> INLINE_TAGS.contains(child.tagName()))) {
+                div.tagName("p");
             }
         }
     }

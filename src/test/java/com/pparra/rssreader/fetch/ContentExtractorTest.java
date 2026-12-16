@@ -493,6 +493,34 @@ class ContentExtractorTest {
     }
 
     @Test
+    void textOnlyDivsBecomeParagraphsSoTheyGetParagraphSpacing() {
+        String clean = extractBody("<div><div>Primer párrafo con <a href=\"/x\">un enlace</a> y <strong>negrita</strong>. "
+                + "x".repeat(200) + "</div><div>Segundo párrafo.</div></div>");
+
+        org.jsoup.nodes.Element body = org.jsoup.Jsoup.parseBodyFragment(clean).body();
+        assertThat(body.select("p").eachText()).hasSize(2).first().asString().startsWith("Primer párrafo con un enlace");
+        assertThat(body.select("p a")).hasSize(1);
+    }
+
+    @Test
+    void wrapperDivsAndImageOnlyDivsStayDivs() {
+        String clean = extractBody("<div><p>" + "Texto del artículo. ".repeat(20) + "</p></div>"
+                + "<div><img src=\"https://a.com/photo.jpg\" width=\"600\"></div>");
+
+        org.jsoup.nodes.Element body = org.jsoup.Jsoup.parseBodyFragment(clean).body();
+        assertThat(body.select("p")).hasSize(1);
+        assertThat(body.select("div > img")).hasSize(1);
+    }
+
+    @Test
+    void repeatedTextIsAlsoFoundInArchiveSnapshotsWhereParagraphsAreDivs() {
+        String clean = extractBody("<div><div>" + FIRST + "</div>" + "<div>" + "Texto del artículo. ".repeat(20) + "</div>"
+                + "<div>" + FIRST + "</div></div>");
+
+        assertThat(occurrences(clean, FIRST)).isEqualTo(1);
+    }
+
+    @Test
     void leavesAByLikeLineInTheMiddleOfTheArticleAlone() {
         String html = "<html><body><article>" + body(0, 48) + "<p>Por Juan Pérez</p>" + body(48, 48)
                 + "</article></body></html>";
