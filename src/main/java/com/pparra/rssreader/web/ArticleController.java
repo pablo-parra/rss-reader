@@ -1,5 +1,6 @@
 package com.pparra.rssreader.web;
 
+import com.pparra.rssreader.domain.Article;
 import com.pparra.rssreader.service.ArticleContentService;
 import com.pparra.rssreader.service.ArticleService;
 import com.pparra.rssreader.service.SourceService;
@@ -29,7 +30,9 @@ public class ArticleController {
 
     @GetMapping("/{id}")
     public String reader(@PathVariable Long id, Model model) {
-        model.addAttribute("article", articleService.markRead(id));
+        Article article = articleService.markRead(id);
+        model.addAttribute("article", article);
+        model.addAttribute("source", sourceService.get(article.getSourceId()));
         model.addAttribute("content", contentService.load(id));
         return "article";
     }

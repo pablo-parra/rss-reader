@@ -11,6 +11,11 @@
 <main class="reader">
     <nav th:replace="~{fragments :: nav('')}"></nav>
     <h1 th:text="${article.title}">Title</h1>
+    <p class="reader-byline">
+        <a th:href="@{/(source=${source.id})}" th:text="${source.name}">Author</a>
+        <span th:if="${article.publishedAt != null}"
+              th:text="' · ' + ${#temporals.format(article.publishedAt, 'd MMM yyyy')}"> · date</span>
+    </p>
     <p class="reader-meta">
         <a th:href="${article.url}" target="_blank" rel="noopener">View on the original site &#8599;</a>
         <span th:if="${content.origin.name() == 'ARCHIVE'}"> &middot; shown from an archive.ph snapshot</span>

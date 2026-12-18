@@ -36,6 +36,10 @@ th, td { text-align: left; padding: .5rem; border-bottom: 1px solid #8884; verti
 .reader-content li > :is(h2, h3, h4, h5, h6) a { font-weight: 400; }
 .reader-content pre, .reader-content code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .9em; }
 .reader-content pre { overflow-x: auto; }
+.reader-byline { margin: -.4rem 0 .3rem; font-size: 1.05rem; font-weight: 600; }
+.reader-byline a { color: inherit; text-decoration: none; }
+.reader-byline a:hover { text-decoration: underline; }
+.reader-byline span { font-weight: 400; opacity: .7; }
 .reader-meta { opacity: .7; font-size: .9rem; }
 .notice { padding: .6rem .8rem; border-radius: .4rem; background: #b4540033; }
 h1 .count, h2 .count { font-size: .9rem; font-weight: 400; opacity: .7; }

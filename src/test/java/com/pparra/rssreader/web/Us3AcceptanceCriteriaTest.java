@@ -89,6 +89,16 @@ class Us3AcceptanceCriteriaTest {
     }
 
     @Test
+    void theReaderShowsTheAuthorLinkedToTheirArticlesAndThePublicationDate() throws Exception {
+        Article article = storedPost();
+        when(http.get(POST_URL)).thenReturn(Pages.html(NOISY_PAGE, POST_URL));
+
+        String page = reader(article);
+
+        assertThat(page).contains("<a href=\"/?source=" + article.getSourceId() + "\">Blog</a>").contains("2 Jan 2026");
+    }
+
+    @Test
     void clickingAnArticleOpensItInTheAppsReaderViewAndMarksItAsRead() throws Exception {
         Article article = storedPost();
         when(http.get(POST_URL)).thenReturn(Pages.html(NOISY_PAGE, POST_URL));
