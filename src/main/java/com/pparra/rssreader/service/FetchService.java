@@ -15,6 +15,7 @@ import com.pparra.rssreader.repository.ArticleRepository;
 import com.pparra.rssreader.repository.SourceRepository;
 import java.io.IOException;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -46,6 +47,7 @@ public class FetchService {
     private final RssFetcher rssFetcher;
     private final ScrapeFetcher scrapeFetcher;
     private final SourceTypeDetector detector;
+    private final PageThumbnails thumbnails;
     private final TransactionTemplate transaction;
     private final ReentrantLock running = new ReentrantLock();
 
@@ -55,12 +57,14 @@ public class FetchService {
             RssFetcher rssFetcher,
             ScrapeFetcher scrapeFetcher,
             SourceTypeDetector detector,
+            PageThumbnails thumbnails,
             TransactionTemplate transaction) {
         this.sourceRepository = sourceRepository;
         this.articleRepository = articleRepository;
         this.rssFetcher = rssFetcher;
         this.scrapeFetcher = scrapeFetcher;
         this.detector = detector;
+        this.thumbnails = thumbnails;
         this.transaction = transaction;
     }
 
@@ -86,6 +90,7 @@ public class FetchService {
             int added = 0;
             int failed = 0;
             int skipped = 0;
+            List<Source> stored = new ArrayList<>();
             for (Source source : all) {
                 Future<List<FeedItem>> download = pending.get(source);
                 if (download == null) {
@@ -94,6 +99,7 @@ public class FetchService {
                 }
                 try {
                     added += store(source, await(download));
+                    stored.add(source);
                     ok++;
                 } catch (SourceBlockedException e) {
                     log.warn("Source '{}' is behind a bot check, marking unsupported", source.getName());
@@ -107,6 +113,7 @@ public class FetchService {
                     failed++;
                 }
             }
+            thumbnails.fill(stored);
             return Optional.of(new FetchSummary(ok, added, failed, skipped));
         } finally {
             running.unlock();

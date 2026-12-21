@@ -31,6 +31,13 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
             + " and (a.feedContentHtml is null or a.imageUrl is null or a.publishedAt is null)")
     List<Article> findBackfillCandidates(@Param("sourceId") Long sourceId);
 
+    /** Articles of a source with no thumbnail whose page was never looked at for one, newest first. */
+    @Query("select a from Article a where a.sourceId = :sourceId and a.imageUrl is null and a.imageCheckedAt is null"
+            + " order by coalesce(a.publishedAt, a.fetchedAt) desc, a.id desc")
+    List<Article> findThumbnailCandidates(@Param("sourceId") Long sourceId, Pageable page);
+
+    boolean existsBySourceIdAndImageUrl(Long sourceId, String imageUrl);
+
     @Query(DASHBOARD_ROW + "where a.read = false")
     List<Article> findUnreadRows();
 

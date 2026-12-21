@@ -24,6 +24,7 @@ public class SchemaMigration {
         addColumnIfMissing("article", "content_failure_reason", "TEXT");
         addColumnIfMissing("article", "feed_content_html", "TEXT");
         addColumnIfMissing("article", "image_url", "TEXT");
+        addColumnIfMissing("article", "image_checked_at", "TIMESTAMP");
         addColumnIfMissing("source", "last_fetch_error", "TEXT");
     }
 

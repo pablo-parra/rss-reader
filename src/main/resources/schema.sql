@@ -26,5 +26,6 @@ CREATE TABLE IF NOT EXISTS article (
     content_failure_reason TEXT,
     feed_content_html  TEXT,
     image_url          TEXT,
+    image_checked_at   TIMESTAMP,
     UNIQUE (source_id, url)
 );

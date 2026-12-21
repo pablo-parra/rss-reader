@@ -56,6 +56,9 @@ public class Article {
     @Column(columnDefinition = "TEXT")
     private String imageUrl;
 
+    /** When the article page was looked at for a thumbnail, so a page without a usable one is not loaded again. */
+    private Instant imageCheckedAt;
+
     protected Article() {
     }
 
@@ -137,6 +140,15 @@ public class Article {
     }
 
     /** Replaces the thumbnail with the main image the article's own page declares; ignored when there is none. */
+    /** Records that the article page was looked at for a thumbnail. */
+    public void markImageChecked(Instant when) {
+        this.imageCheckedAt = when;
+    }
+
+    public Instant getImageCheckedAt() {
+        return imageCheckedAt;
+    }
+
     public void replaceImage(String url) {
         if (url != null && !url.isBlank()) {
             this.imageUrl = url;

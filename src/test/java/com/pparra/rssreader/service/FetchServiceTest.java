@@ -44,8 +44,9 @@ class FetchServiceTest {
     private final ScrapeFetcher scrape = mock(ScrapeFetcher.class);
     private final PlatformTransactionManager txManager = mock(PlatformTransactionManager.class);
     private final SourceTypeDetector detector = mock(SourceTypeDetector.class);
+    private final PageThumbnails thumbnails = mock(PageThumbnails.class);
     private final FetchService service = new FetchService(
-            sources, articles, rss, scrape, detector, new TransactionTemplate(txManager));
+            sources, articles, rss, scrape, detector, thumbnails, new TransactionTemplate(txManager));
 
     @BeforeEach
     void sourcesExist() {
@@ -74,6 +75,19 @@ class FetchServiceTest {
         assertThat(summary).isEqualTo(new FetchSummary(1, 1, 0, 0));
         assertThat(ana.getLastFetchStatus()).isEqualTo(FetchStatus.OK);
         assertThat(ana.getLastFetchedAt()).isNotNull();
+    }
+
+    @Test
+    void looksUpThumbnailsOnlyForSourcesStoredSuccessfully() throws IOException {
+        Source ana = source("ana", SourceType.RSS);
+        Source bob = source("bob", SourceType.RSS);
+        when(sources.findAllByOrderByNameAsc()).thenReturn(List.of(ana, bob));
+        when(rss.fetch(ana)).thenReturn(List.of(new FeedItem("https://ana.com/a", "A", null)));
+        when(rss.fetch(bob)).thenThrow(new IOException("down"));
+
+        service.fetchAll();
+
+        verify(thumbnails).fill(List.of(ana));
     }
 
     private static List<FeedItem> items(int count) {

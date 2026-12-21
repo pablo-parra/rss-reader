@@ -109,6 +109,11 @@ public class ContentExtractor {
         return new ExtractedContent(clean, container.text().length(), declaredPaywalled, markers, pageImage);
     }
 
+    /** The main image a whole HTML page declares, resolved against its URL, or null; see {@link #pageImage(Document)}. */
+    public static String pageImage(String html, String baseUrl) {
+        return html == null || html.isBlank() ? null : pageImage(Jsoup.parse(html, baseUrl));
+    }
+
     /** The main image the page itself declares (Open Graph, then Twitter card), as an absolute http(s) URL, or null. */
     private static String pageImage(Document doc) {
         for (String selector : List.of("meta[property=og:image]", "meta[name=og:image]", "meta[name=twitter:image]",
