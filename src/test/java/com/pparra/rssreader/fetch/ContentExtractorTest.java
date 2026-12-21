@@ -382,6 +382,34 @@ class ContentExtractorTest {
     }
 
     @Test
+    void showsARepeatedBylineOnceKeepingTheOneNextToTheDate() {
+        String html = "<html><body><article><div><h2><a href=\"/blog/mala-fama/\">Mala Fama</a></h2>"
+                + "<h2>Por <div><a href=\"/autores/alberto-olmos-1137/\">Alberto Olmos</a></div></h2>"
+                + "<h2>Su nueva novela ensalza el ocio clásico</h2></div>"
+                + "<div><div>Por <div><a href=\"/autores/alberto-olmos-1137/\">Alberto Olmos</a></div></div>"
+                + "<div><span>21/12/2026 - 05:00</span></div></div>"
+                + "<div>" + META_BODY + "</div></article></body></html>";
+
+        String clean = extractor.extract(html, "https://a.com/x").html();
+
+        assertThat(occurrences(clean, "Alberto Olmos")).isEqualTo(1);
+        org.jsoup.nodes.Element kept = org.jsoup.Jsoup.parse(clean).select("aside").stream()
+                .filter(a -> a.text().contains("Alberto Olmos")).findFirst().orElseThrow();
+        assertThat(kept.text()).contains("21/12/2026 - 05:00");
+        assertThat(clean).contains("Mala Fama").contains("Su nueva novela");
+    }
+
+    @Test
+    void keepsBylinesOfDifferentAuthors() {
+        String html = "<html><body><article><p>Por <a href=\"/autores/ana/\">Ana Pérez</a></p>"
+                + "<p>Por <a href=\"/autores/luis/\">Luis Gómez</a></p><p>14/10/2026</p>" + META_BODY + "</article></body></html>";
+
+        String clean = extractor.extract(html, "https://a.com/x").html();
+
+        assertThat(clean).contains("Ana Pérez").contains("Luis Gómez");
+    }
+
+    @Test
     void recognisesEnglishBylinesAndWordDates() {
         String html = "<html><body><article><p>By Jane Smith</p><p>October 14, 2026</p>" + META_BODY + "</article></body></html>";
 

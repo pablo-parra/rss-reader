@@ -88,6 +88,59 @@ final class MetadataMarker {
                 block.wrap("<aside></aside>");
             }
         }
+        dropRepeatedBylines(container);
+    }
+
+    /**
+     * Some sites show the same byline twice (in the header and again next to the date). Keeps one per author: the one
+     * whose block also has the date, otherwise the first; an aside left empty goes too.
+     */
+    private static void dropRepeatedBylines(Element container) {
+        Map<String, List<Element>> byAuthor = new java.util.LinkedHashMap<>();
+        for (Element aside : container.select("aside")) {
+            for (Element element : aside.getAllElements()) {
+                if (element != aside && isInnermostByline(element)) {
+                    byAuthor.computeIfAbsent(authorKey(element), key -> new ArrayList<>()).add(element);
+                }
+            }
+        }
+        for (List<Element> bylines : byAuthor.values()) {
+            if (bylines.size() < 2) {
+                continue;
+            }
+            Element keep = bylines.stream().filter(MetadataMarker::besideADate).findFirst().orElse(bylines.get(0));
+            for (Element byline : bylines) {
+                if (byline != keep) {
+                    Element aside = byline.closest("aside");
+                    byline.remove();
+                    if (aside != null && aside.text().isBlank() && aside.select("img").isEmpty()) {
+                        aside.remove();
+                    }
+                }
+            }
+        }
+    }
+
+    private static boolean isInnermostByline(Element element) {
+        String text = element.text().trim();
+        return isByline(element, text)
+                && element.children().stream().noneMatch(child -> isByline(child, child.text().trim()));
+    }
+
+    /** The author's name: the byline's link text when it has one, otherwise the text after "Por"/"By". */
+    private static String authorKey(Element byline) {
+        String name = byline.select("a").text();
+        if (name.isBlank()) {
+            var prefix = BYLINE_PREFIX.matcher(byline.text().trim());
+            name = prefix.matches() ? prefix.group(2) : byline.text();
+        }
+        return name.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private static boolean besideADate(Element byline) {
+        Element aside = byline.closest("aside");
+        return aside != null && aside.getAllElements().stream()
+                .anyMatch(element -> isDate(element, element.text().trim()));
     }
 
     /** Whether already marked content shows the author itself: an aside with a "By ..." line or an author-page link. */
