@@ -34,6 +34,8 @@ th, td { text-align: left; padding: .5rem; border-bottom: 1px solid #8884; verti
    text, not section titles, so they get the reading size (the summary semibold, a related link at normal weight). */
 .reader-content li > :is(h2, h3, h4, h5, h6) { font-size: 1em; line-height: inherit; font-weight: 600; margin: 0 0 .4em; }
 .reader-content li > :is(h2, h3, h4, h5, h6) a { font-weight: 400; }
+.reader-content figcaption { font: .85rem/1.4 system-ui, sans-serif; opacity: .7; margin-top: .35rem; }
+.reader-content figcaption * { font: inherit; }
 .reader-content pre, .reader-content code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .9em; }
 .reader-content pre { overflow-x: auto; }
 .reader-byline { margin: -.4rem 0 .3rem; font-size: 1.05rem; font-weight: 600; }

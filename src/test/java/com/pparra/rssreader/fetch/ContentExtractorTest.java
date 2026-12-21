@@ -374,7 +374,8 @@ class ContentExtractorTest {
 
         assertThat(clean).contains("<aside>");
         String meta = asides(clean);
-        assertThat(meta).contains("Rubén Arranz").contains("14/10/2026 - 05:00").contains("Seguir en Google");
+        assertThat(meta).contains("Rubén Arranz").contains("14/10/2026 - 05:00");
+        assertThat(clean).doesNotContain("Seguir en Google").doesNotContain("EC EXCLUSIVO");
         assertThat(meta).doesNotContain("Un buen día");
         assertThat(org.jsoup.Jsoup.parse(clean).select("aside img")).hasSize(1);
         assertThat(clean).contains("Un buen día");
@@ -518,6 +519,53 @@ class ContentExtractorTest {
                 + "<div>" + FIRST + "</div></div>");
 
         assertThat(occurrences(clean, FIRST)).isEqualTo(1);
+    }
+
+    @Test
+    void removesTheSitesPromotionalLinesWhateverTheMarkup() {
+        String clean = extractBody("<div><div><div>Prioriza elDiario.es en Google</div></div></div>"
+                + "<div><span>EC EXCLUSIVO</span> <a href=\"/g\"><span>Seguir en Google</span></a></div>"
+                + FILLER + "<div><a href=\"/err\">He visto un error \u2757\ufe0f</a></div>" + FILLER_2);
+
+        assertThat(clean).doesNotContain("Prioriza").doesNotContain("Seguir en Google").doesNotContain("EC EXCLUSIVO")
+                .doesNotContain("He visto un error").contains("el primero").contains("distinto del anterior");
+    }
+
+    @Test
+    void removesAMembershipCallToActionButKeepsTheRestOfTheSummaryList() {
+        String clean = extractBody("<ul><li><h2>El resumen real del artículo, que sí es contenido.</h2></li>"
+                + "<li><h2><a href=\"/socios\">'Política para supervivientes' es una carta semanal exclusiva para socios. "
+                + "Si tú también lo quieres leer, hazte socio, hazte socia de elDiario.es</a></h2></li></ul>" + FILLER);
+
+        assertThat(clean).contains("El resumen real del artículo").doesNotContain("hazte socio").doesNotContain("/socios");
+        assertThat(org.jsoup.Jsoup.parseBodyFragment(clean).select("li")).hasSize(1);
+    }
+
+    @Test
+    void keepsArticleTextThatMerelyMentionsAPromotionalPhrase() {
+        String text = "El ministro pidió a los ciudadanos que se hicieran socios, con un \"hazte socio\" que nadie entendió. "
+                + "La campaña de captación, según varias fuentes, costó mucho más de lo previsto y acabó retirada. ".repeat(4);
+        String clean = extractBody("<p>" + text + "</p><p>Le dijo: sigue en Google tus noticias, que es lo que hace todo el mundo.</p>"
+                + FILLER);
+
+        assertThat(clean).contains("hazte socio").contains("sigue en Google tus noticias");
+    }
+
+    @Test
+    void cutsTheRecommendationsBlockAfterElRedactorRecomienda() {
+        String clean = extractBody(FILLER + FILLER_2 + "<h3>El redactor recomienda</h3><ul><li>Otra noticia</li></ul>");
+
+        assertThat(clean).doesNotContain("El redactor recomienda").doesNotContain("Otra noticia");
+    }
+
+    @Test
+    void knowsWhenTheContentAlreadyShowsItsAuthor() {
+        assertThat(ContentExtractor.hasByline("<aside><a href=\"https://archive.ph/o/x/https://www.eldiario.es/autores/inigo/\">"
+                + "Iñigo Sáenz de Ugarte</a> 20 de diciembre de 2026</aside><p>Texto</p>")).isTrue();
+        assertThat(ContentExtractor.hasByline("<aside><h2>Por <a href=\"/x\">Alberto Olmos</a></h2></aside>")).isTrue();
+        assertThat(ContentExtractor.hasByline("<aside><span>17 de diciembre de 2026</span></aside><p>Texto</p>")).isFalse();
+        assertThat(ContentExtractor.hasByline("<p>Por la tarde llovió.</p>")).isFalse();
+        assertThat(ContentExtractor.hasByline(null)).isFalse();
     }
 
     @Test

@@ -90,6 +90,17 @@ final class MetadataMarker {
         }
     }
 
+    /** Whether already marked content shows the author itself: an aside with a "By ..." line or an author-page link. */
+    static boolean hasByline(Element root) {
+        for (Element aside : root.select("aside")) {
+            if (BYLINE_PREFIX.matcher(aside.text().trim()).matches()
+                    || aside.select("a").stream().anyMatch(a -> AUTHOR_HREF.matcher(a.attr("href")).find())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static boolean isInside(Element inner, Element outer) {
         for (Element p = inner.parent(); p != null; p = p.parent()) {
             if (p == outer) {

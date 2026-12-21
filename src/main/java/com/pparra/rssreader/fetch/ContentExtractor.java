@@ -72,7 +72,7 @@ public class ContentExtractor {
             "tags", "tagged", "filed under",
             "noticias relacionadas", "artículos relacionados", "relacionados", "lee también", "lee más",
             "te puede interesar", "también te puede interesar", "comparte", "compartir", "comentarios",
-            "deja un comentario", "suscríbete", "sobre el autor", "etiquetas");
+            "deja un comentario", "suscríbete", "sobre el autor", "etiquetas", "el redactor recomienda");
 
     private static final Set<String> PRUNABLE_TAGS = Set.of(
             "div", "section", "p", "ul", "ol", "li", "span", "figure", "figcaption", "a", "blockquote", "header",
@@ -123,6 +123,11 @@ public class ContentExtractor {
             }
         }
         return null;
+    }
+
+    /** Whether extracted content already shows its author (so the reader need not repeat it under the title). */
+    public static boolean hasByline(String html) {
+        return html != null && !html.isBlank() && MetadataMarker.hasByline(Jsoup.parseBodyFragment(html).body());
     }
 
     /** First usable content image of an HTML fragment (absolute URL), or null; used for dashboard thumbnails. */
@@ -229,6 +234,7 @@ public class ContentExtractor {
         removeNoiseByAttributes(container, total);
         cutAfterNoiseHeadings(container, total);
         removeLinkHeavyBlocks(container, total);
+        BoilerplateRemover.remove(container);
         restoreParagraphs(container);
         RepeatedTextRemover.remove(container);
         cleanImages(container);
