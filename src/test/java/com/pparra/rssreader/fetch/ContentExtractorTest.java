@@ -480,8 +480,9 @@ class ContentExtractorTest {
     @Test
     void matchesWholeWordsOnly() {
         String partial = "he quick brown fox jumps over the lazy dog once again today";
+        // Far apart, so only the exact rule applies (nearby, 10 of 11 words in order would count as a reworded copy).
         String clean = extractBody("<p>The quick brown fox jumps over the lazy dog once again today, really.</p>" + FILLER
-                + "<p>" + partial + "</p>");
+                + FILLER_2 + "<p>Un tercer párrafo distinto.</p><p>Y un cuarto párrafo.</p><p>" + partial + "</p>");
 
         assertThat(clean).contains("<p>" + partial + "</p>");
     }
@@ -519,6 +520,46 @@ class ContentExtractorTest {
                 + "<div>" + FIRST + "</div></div>");
 
         assertThat(occurrences(clean, FIRST)).isEqualTo(1);
+    }
+
+    private static final String TARANTINO = "<p>Pensaba en estas cosas mientras leía la nueva novela de Quentin Tarantino. "
+            + "En realidad, sus dos únicas novelas son guiones a los que se ha insuflado levadura literaria, y ambos se "
+            + "han convertido en películas.</p>";
+    private static final String REWORDED_QUOTE =
+            "Las dos únicas novelas de Tarantino son guiones a los que se ha insuflado levadura literaria";
+
+    @Test
+    void dropsAPullQuoteTheEditorReworded() {
+        String clean = extractBody(FILLER + TARANTINO + "<p>" + REWORDED_QUOTE + "</p>" + FILLER_2);
+
+        assertThat(clean).doesNotContain(REWORDED_QUOTE).contains("sus dos únicas novelas son guiones");
+    }
+
+    @Test
+    void keepsARewordedSentenceFarFromItsParagraphOrAsAHeading() {
+        String far = extractBody(TARANTINO + FILLER + FILLER_2 + "<p>Un tercer párrafo distinto, también largo.</p>"
+                + "<p>Y un cuarto párrafo para alejarlo más.</p>" + "<p>" + REWORDED_QUOTE + "</p>");
+        String heading = extractBody(FILLER + TARANTINO + "<h2>" + REWORDED_QUOTE + "</h2>" + FILLER_2);
+
+        assertThat(far).contains(REWORDED_QUOTE);
+        assertThat(heading).contains(REWORDED_QUOTE);
+    }
+
+    @Test
+    void keepsAParagraphThatRepeatsTheHeadingAboveIt() {
+        String clean = extractBody(FILLER + "<h2>Todo esto para un blog de una sola persona</h2>"
+                + "<p>Cuando pasó el susto, me quedó una pregunta dando vueltas.</p>"
+                + "<p>Todo esto para un blog de una sola persona.</p>" + FILLER_2);
+
+        assertThat(occurrences(clean, "Todo esto para un blog de una sola persona")).isEqualTo(2);
+    }
+
+    @Test
+    void keepsANearbySentenceThatSharesOnlySomeOfItsWords() {
+        String other = "Las dos novelas de Tarantino no tienen nada que ver con el cine que hizo después";
+        String clean = extractBody(FILLER + TARANTINO + "<p>" + other + "</p>" + FILLER_2);
+
+        assertThat(clean).contains(other);
     }
 
     @Test
