@@ -126,6 +126,7 @@ public class ContentExtractor {
         Element body = Jsoup.parseBodyFragment(extracted, baseUrl).body();
         BoilerplateRemover.remove(body);
         CaptionedImages.repair(body, knownImages);
+        MetadataMarker.movePhotosOutOfMetadata(body);
         pruneEmpty(body);
         return Jsoup.clean(body.html(), baseUrl, SAFELIST);
     }

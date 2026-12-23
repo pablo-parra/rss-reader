@@ -708,4 +708,41 @@ class ContentExtractorTest {
         assertThat(clean).contains("Loading the truck").contains("compose.yml").contains("atareao.es")
                 .contains("<span>Loading</span> y espera").contains("12:30").contains("<pre>Loading...").contains("https://a.com/p.jpg");
     }
+
+    private static final String PHOTO = "<figure><img src=\"https://a.com/lead.jpg\" alt=\"Foto\"><figcaption>%s</figcaption></figure>";
+
+    private static org.jsoup.nodes.Element photoIn(String clean) {
+        return org.jsoup.Jsoup.parse(clean).selectFirst("figure:has(img[src=https://a.com/lead.jpg])");
+    }
+
+    @Test
+    void aCaptionedPhotoInTheAuthorBlockStaysArticleContent() {
+        String clean = extractBody("<div><img src=\"https://a.com/ana.jpg\" alt=\"Ana Pérez\"><h2><a href=\"/blog/\">Mi blog</a></h2>"
+                + "<h2>Por <a href=\"/autores/ana/\">Ana Pérez</a></h2><div>" + PHOTO.formatted("Dos personas. (EFE)") + "</div></div>"
+                + "<div><div>Por <a href=\"/autores/ana/\">Ana Pérez</a></div><span>22/12/2026 - 05:00</span></div>" + FILLER + FILLER_2);
+
+        org.jsoup.nodes.Element photo = photoIn(clean);
+        assertThat(photo.closest("aside")).isNull();
+        assertThat(photo.text()).isEqualTo("Dos personas. (EFE)");
+        var aside = org.jsoup.Jsoup.parse(clean).selectFirst("aside");
+        assertThat(aside.text()).isEqualTo("Mi blog");
+        assertThat(aside.select("img[alt=Ana Pérez]")).hasSize(1);
+        assertThat(occurrences(clean, "/autores/ana/")).isEqualTo(1);
+    }
+
+    @Test
+    void aDateInACaptionDoesNotMakeThePhotoMetadata() {
+        String clean = extractBody("<div>" + PHOTO.formatted("Madrid, 22/12/2026") + "</div>" + FILLER + FILLER_2);
+
+        assertThat(photoIn(clean).closest("aside")).isNull();
+        assertThat(clean).doesNotContain("<aside>").contains("Madrid, 22/12/2026");
+    }
+
+    @Test
+    void savedContentGetsItsPhotoOutOfTheMetadataBlock() {
+        String clean = extractor.refresh("<aside><p>Por Ana</p>" + PHOTO.formatted("Uno.") + "</aside><p>Texto</p>",
+                "https://a.com/x", java.util.Map.of());
+
+        assertThat(photoIn(clean).previousElementSibling().tagName()).isEqualTo("aside");
+    }
 }

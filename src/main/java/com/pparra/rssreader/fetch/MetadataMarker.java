@@ -15,10 +15,12 @@ import org.jsoup.select.NodeVisitor;
  * Finds the post's metadata blocks (byline, author photo, publication date, "follow us" kickers) by their
  * structure and wraps each one in an {@code <aside>}, which the reader shows small and muted. It works on
  * what a block says and where it sits (near the start or the end of the text), never on site-specific
- * class names, so it applies to every source.
+ * class names, so it applies to every source. A photo with a caption is article content even when it shares a block
+ * with the byline: it is never part of the metadata.
  */
 final class MetadataMarker {
 
+    private static final String CAPTIONED_PHOTO = "figure:has(img):has(figcaption)";
     private static final int MAX_BLOCK_CHARS = 140;
     private static final int HEAD_CHARS = 1500;
     private static final int TAIL_CHARS = 800;
@@ -52,6 +54,31 @@ final class MetadataMarker {
     }
 
     static void mark(Element container) {
+        // Emptied meanwhile, so that captions do not count as (or towards) metadata text.
+        Map<Element, List<Node>> photos = new IdentityHashMap<>();
+        for (Element figure : container.select(CAPTIONED_PHOTO)) {
+            List<Node> content = new ArrayList<>(figure.childNodes());
+            content.forEach(Node::remove);
+            photos.put(figure, content);
+        }
+        wrapMetadata(container);
+        photos.forEach(Element::appendChildren);
+        movePhotosOutOfMetadata(container);
+        dropRepeatedBylines(container);
+    }
+
+    /** Places every captioned photo that sits inside a metadata block right after that block. */
+    static void movePhotosOutOfMetadata(Element container) {
+        for (Element aside : container.select("aside")) {
+            Element previous = aside;
+            for (Element figure : aside.select(CAPTIONED_PHOTO)) {
+                previous.after(figure);
+                previous = figure;
+            }
+        }
+    }
+
+    private static void wrapMetadata(Element container) {
         Map<Element, int[]> span = offsets(container);
         int total = span.get(container)[1];
 
@@ -88,7 +115,6 @@ final class MetadataMarker {
                 block.wrap("<aside></aside>");
             }
         }
-        dropRepeatedBylines(container);
     }
 
     /**

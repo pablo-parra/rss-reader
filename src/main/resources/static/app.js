@@ -48,6 +48,30 @@
         }
     });
 
+    // A tiny image with an empty description and no caption, on its own between paragraphs, is a leftover (typically the
+    // still of a video player that cannot play here), not a photo. Its real size is only known once it has loaded.
+    var LEFTOVER_MAX_SIDE = 150;
+
+    function hideIfLeftover(image) {
+        var tiny = image.naturalWidth > 0 && image.naturalWidth < LEFTOVER_MAX_SIDE
+                && image.naturalHeight < LEFTOVER_MAX_SIDE;
+        if (!tiny || image.getAttribute('alt') !== '' || image.closest('aside')) {
+            return;
+        }
+        var block = image.closest('figure, p, li, td, th, blockquote, h2, h3, h4, h5, h6');
+        if (!block || block.textContent.trim() === '') {
+            image.hidden = true;
+        }
+    }
+
+    document.querySelectorAll('.reader-content img').forEach(function (image) {
+        if (image.complete) {
+            hideIfLeftover(image);
+        } else {
+            image.addEventListener('load', function () { hideIfLeftover(image); });
+        }
+    });
+
     // Coming back with the browser's back button must not show a stale overlay.
     window.addEventListener('pageshow', hide);
 })();
