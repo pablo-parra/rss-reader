@@ -77,6 +77,25 @@ public class ContentExtractor {
             "te puede interesar", "también te puede interesar", "comparte", "compartir", "comentarios",
             "deja un comentario", "suscríbete", "sobre el autor", "etiquetas", "el redactor recomienda");
 
+    /**
+     * More titles of recommendation boxes. An author could use them too, so they count only as the exact title of a
+     * block of links to the same site.
+     */
+    private static final Set<String> LINK_BOX_TITLES = Set.of(
+            "te recomendamos", "recomendamos", "recomendado", "recomendados", "noticias recomendadas",
+            "la redacción recomienda", "el editor recomienda", "nuestros recomendados", "contenido relacionado",
+            "contenidos relacionados", "entradas relacionadas", "temas relacionados", "información relacionada",
+            "más sobre este tema", "más noticias", "otras noticias", "últimas noticias",
+            "lo más leído", "lo más visto", "las más leídas", "más leídas", "no te pierdas", "no te lo pierdas",
+            "sigue leyendo", "seguir leyendo", "te puede gustar", "puede interesarte", "quizá te interese",
+            "quizás te interese",
+            "editor's picks", "editors' picks", "the editor recommends", "our recommendations", "more on this",
+            "more on this story", "more on this topic", "most read", "most popular", "latest news", "don't miss",
+            "keep reading", "continue reading", "up next", "what to read next", "you might like", "you may like");
+
+    private static final Pattern ARCHIVED_LINK = Pattern.compile("^https?://archive\\.[a-z]+/o/[^/]+/");
+    private static final Pattern HOST = Pattern.compile("^https?://(?:[^/?#]*\\.)?([^./?#:]+\\.[^./?#:]+)(?::\\d+)?(?:[/?#]|$)");
+
     private static final Set<String> PRUNABLE_TAGS = Set.of(
             "div", "section", "p", "ul", "ol", "li", "span", "figure", "figcaption", "a", "blockquote", "header",
             "h2", "h3", "h4", "h5", "h6", "strong", "em", "b", "i");
@@ -93,11 +112,14 @@ public class ContentExtractor {
             .addEnforcedAttribute("img", "referrerpolicy", "no-referrer");
 
     public ExtractedContent extract(String html, String baseUrl) {
-        return extract(html, baseUrl, Map.of());
+        return extract(html, baseUrl, baseUrl, Map.of());
     }
 
-    /** @param knownImages images by caption (from another copy of the page), used where this copy lost the image */
-    public ExtractedContent extract(String html, String baseUrl, Map<String, String> knownImages) {
+    /**
+     * @param articleUrl the article's own URL, which a snapshot's {@code baseUrl} is not
+     * @param knownImages images by caption (from another copy of the page), used where this copy lost the image
+     */
+    public ExtractedContent extract(String html, String baseUrl, String articleUrl, Map<String, String> knownImages) {
         Document doc = Jsoup.parse(html, baseUrl);
         boolean declaredPaywalled = doc.select("script[type=application/ld+json]").stream()
                 .anyMatch(script -> NOT_FREE.matcher(script.data()).find());
@@ -115,7 +137,7 @@ public class ContentExtractor {
         boolean markers = PAYWALL_MARKERS.stream().anyMatch(lower::contains);
 
         prependFeaturedImage(container);
-        cleanContainer(container, images);
+        cleanContainer(container, articleUrl, images);
 
         String clean = Jsoup.clean(container.html(), baseUrl, SAFELIST);
         return new ExtractedContent(clean, container.text().length(), declaredPaywalled, markers, pageImage, captionedImages);
@@ -124,6 +146,7 @@ public class ContentExtractor {
     /** Applies the newer clean-ups to content that was extracted earlier, when its page can no longer be loaded. */
     public String refresh(String extracted, String baseUrl, Map<String, String> knownImages) {
         Element body = Jsoup.parseBodyFragment(extracted, baseUrl).body();
+        cutAfterNoiseHeadings(body, Math.max(1, body.text().length()), baseUrl);
         BoilerplateRemover.remove(body);
         CaptionedImages.repair(body, knownImages);
         MetadataMarker.movePhotosOutOfMetadata(body);
@@ -253,13 +276,13 @@ public class ContentExtractor {
         return best;
     }
 
-    private static void cleanContainer(Element container, Map<String, String> images) {
+    private static void cleanContainer(Element container, String articleUrl, Map<String, String> images) {
         int total = Math.max(1, container.text().length());
 
         container.select("h1").remove();
         removeDescendants(container, container.select(HIDDEN + ", " + LANDMARKS));
         removeNoiseByAttributes(container, total);
-        cutAfterNoiseHeadings(container, total);
+        cutAfterNoiseHeadings(container, total, articleUrl);
         removeLinkHeavyBlocks(container, total);
         BoilerplateRemover.remove(container);
         restoreParagraphs(container);
@@ -301,14 +324,31 @@ public class ContentExtractor {
         return false;
     }
 
-    private static void cutAfterNoiseHeadings(Element container, int total) {
+    private static void cutAfterNoiseHeadings(Element container, int total, String articleUrl) {
         for (Element element : new ArrayList<>(container.select("h2, h3, h4, h5, h6, p, strong, b, div, span, label"))) {
-            if (element == container || element.parent() == null || !isNoiseHeading(element)) {
+            if (element == container || element.parent() == null) {
                 continue;
             }
+            boolean noiseHeading = isNoiseHeading(element);
+            if (!noiseHeading && !LINK_BOX_TITLES.contains(headingText(element))) {
+                continue;
+            }
+            Element title = outermostWithSameText(element, container);
             List<Element> doomed = new ArrayList<>();
-            doomed.add(element);
-            doomed.addAll(element.nextElementSiblings());
+            if (noiseHeading && title == element) {
+                doomed.add(element);
+                doomed.addAll(element.nextElementSiblings());
+            } else {
+                // The title sits in a header of its own, or is not proof enough by itself: what follows must be links
+                // to the same site, so a list the author wrote (books, records...) stays.
+                Element box = title.nextElementSiblings().stream().filter(e -> !e.text().isBlank()).findFirst().orElse(null);
+                if (box != null && linksMostlyTo(articleUrl, box)) {
+                    doomed.add(title);
+                    doomed.add(box);
+                } else if (noiseHeading) {
+                    doomed.add(element);
+                }
+            }
             int doomedText = doomed.stream().mapToInt(e -> e.text().length()).sum();
             if (doomedText <= total * MAX_REMOVABLE_SHARE) {
                 doomed.forEach(Element::remove);
@@ -316,8 +356,34 @@ public class ContentExtractor {
         }
     }
 
+    private static Element outermostWithSameText(Element element, Element container) {
+        Element top = element;
+        while (top.parent() != null && top.parent() != container && top.parent().text().trim().equals(element.text().trim())) {
+            top = top.parent();
+        }
+        return top;
+    }
+
+    private static boolean linksMostlyTo(String articleUrl, Element box) {
+        String site = siteOf(articleUrl);
+        Elements links = box.select("a[href]");
+        long same = links.stream().filter(link -> !site.isEmpty() && site.equals(siteOf(link.absUrl("href")))).count();
+        return same > 0 && same * 2 >= links.size();
+    }
+
+    /** The last two labels of the URL's host ("blogs.example.com" is "example.com"), looking through archive.ph links. */
+    private static String siteOf(String url) {
+        String original = ARCHIVED_LINK.matcher(url).replaceFirst("");
+        var host = HOST.matcher(original);
+        return host.find() ? host.group(1).toLowerCase(Locale.ROOT) : "";
+    }
+
+    private static String headingText(Element element) {
+        return element.text().trim().toLowerCase(Locale.ROOT).replace('’', '\'').replaceAll("[:：.…]+$", "").trim();
+    }
+
     private static boolean isNoiseHeading(Element element) {
-        String text = element.text().trim().toLowerCase(Locale.ROOT).replaceAll("[:：]+$", "").trim();
+        String text = headingText(element);
         if (text.isEmpty() || text.length() > 60) {
             return false;
         }

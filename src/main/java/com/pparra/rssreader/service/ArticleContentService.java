@@ -20,7 +20,7 @@ public class ArticleContentService {
 
     private static final Logger log = LoggerFactory.getLogger(ArticleContentService.class);
 
-    public static final int CONTENT_VERSION = 12;
+    public static final int CONTENT_VERSION = 13;
 
     private final ArticleService articleService;
     private final ArticleRepository articleRepository;

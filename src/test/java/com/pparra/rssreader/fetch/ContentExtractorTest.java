@@ -655,7 +655,7 @@ class ContentExtractorTest {
         var images = extractor.extract(original, "https://news.com/a").captionedImages();
 
         String clean = extractor.extract("<html><body><article>" + FILLER + CAPTION_ONLY + FILLER_2
-                + "</article></body></html>", "https://archive.ph/x", images).html();
+                + "</article></body></html>", "https://archive.ph/x", "https://news.com/a", images).html();
 
         assertThat(clean).contains("src=\"https://news.com/photo.jpg\"").contains("<figcaption>");
     }
@@ -744,5 +744,37 @@ class ContentExtractorTest {
                 "https://a.com/x", java.util.Map.of());
 
         assertThat(photoIn(clean).previousElementSibling().tagName()).isEqualTo("aside");
+    }
+
+    private static final String BOX = "<section><header><span>%s</span></header><div><span></span><ul>"
+            + "<li><figure><span>Opinión</span></figure><span><a href=\"%s/uno\">De trampas</a></span> <span>Ignacio Varela</span></li>"
+            + "<li><figure><span>Opinión</span></figure><span><a href=\"%s/dos\">El primer día</a></span> <span>Ignacio Varela</span></li>"
+            + "</ul></div></section>";
+
+    private String extractWithBox(String title, String linkBase) {
+        String html = "<html><body><article>" + FILLER + FILLER_2 + BOX.formatted(title, linkBase, linkBase) + "</article></body></html>";
+        return extractor.extract(html, "https://archive.ph/abc", "https://www.news.com/a", java.util.Map.of()).html();
+    }
+
+    @Test
+    void dropsTheLinksUnderARecommendationsTitleThatHasItsOwnHeader() {
+        for (String title : java.util.List.of("El redactor recomienda", "Te puede interesar", "Related articles",
+                "Te recomendamos:", "Lo más leído", "Editor’s picks", "Don't miss")) {
+            assertThat(extractWithBox(title, "https://archive.ph/o/abc/https://blogs.news.com")).as(title)
+                    .doesNotContain("De trampas").doesNotContain("Opinión").doesNotContain(title);
+        }
+    }
+
+    @Test
+    void keepsAnAuthorsListOfRecommendations() {
+        for (String title : java.util.List.of("Te recomendamos", "No te pierdas", "Más información", "Recommended")) {
+            assertThat(extractWithBox(title, "https://archive.ph/o/abc/https://libros.example")).as(title).contains("De trampas");
+        }
+        assertThat(extractWithBox("Más información", "https://www.news.com")).as("own references").contains("De trampas");
+        assertThat(extractWithBox("Mis libros del año", "https://www.news.com")).contains("De trampas").contains("Mis libros del año");
+        assertThat(extractBody(FILLER + "<h2>No te pierdas</h2><ul><li>Rayuela, de Julio Cortázar</li></ul>" + FILLER_2))
+                .contains("No te pierdas").contains("Rayuela");
+        assertThat(extractBody(FILLER + "<h2>No te pierdas estos discos</h2><ul><li><a href=\"https://a.com/d\">Blue Train</a> de Coltrane, siempre</li></ul>"
+                + FILLER_2)).contains("Blue Train");
     }
 }

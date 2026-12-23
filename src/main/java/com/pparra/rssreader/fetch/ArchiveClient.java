@@ -45,7 +45,7 @@ public class ArchiveClient {
         if (!page.isSuccess()) {
             return ContentAttempt.failed("HTTP " + page.status());
         }
-        ExtractedContent content = extractor.extract(page.body(), page.finalUrl(), captionedImages);
+        ExtractedContent content = extractor.extract(page.body(), page.finalUrl(), originalUrl, captionedImages);
         if (content.textLength() < minTextLength) {
             return ContentAttempt.failed("snapshot too short (" + content.textLength() + " characters)");
         }
