@@ -726,7 +726,8 @@ class ContentExtractorTest {
         assertThat(photo.text()).isEqualTo("Dos personas. (EFE)");
         var aside = org.jsoup.Jsoup.parse(clean).selectFirst("aside");
         assertThat(aside.text()).isEqualTo("Mi blog");
-        assertThat(aside.select("img[alt=Ana Pérez]")).hasSize(1);
+        assertThat(aside.select("img")).isEmpty();
+        assertThat(authorBlock(clean).select("img[alt=Ana Pérez]")).hasSize(1);
         assertThat(occurrences(clean, "/autores/ana/")).isEqualTo(1);
     }
 
@@ -776,5 +777,98 @@ class ContentExtractorTest {
                 .contains("No te pierdas").contains("Rayuela");
         assertThat(extractBody(FILLER + "<h2>No te pierdas estos discos</h2><ul><li><a href=\"https://a.com/d\">Blue Train</a> de Coltrane, siempre</li></ul>"
                 + FILLER_2)).contains("Blue Train");
+    }
+
+    private static final String ANA = "<a href=\"/autores/ana/\">Ana Pérez</a>";
+
+    /** The metadata block that names Ana, wherever it is. */
+    private static org.jsoup.nodes.Element authorBlock(String clean) {
+        return org.jsoup.Jsoup.parse(clean).select("aside").stream()
+                .filter(a -> a.text().contains("Ana Pérez")).findFirst().orElseThrow();
+    }
+
+    private String page(String content) {
+        return extractor.extract("<html><body><main><article>" + content + "</article></main></body></html>", "https://a.com/x").html();
+    }
+
+    @Test
+    void showsTheAuthorsPhotoBesideTheirNameWhereverThePageHasIt() {
+        String byline = "<div>Por " + ANA + "</div><div>22/12/2026 - 05:00</div>";
+        java.util.Map<String, String> pages = new java.util.LinkedHashMap<>();
+        pages.put("far above the name", "<div><img src=\"/ana.jpg\" alt=\"Ana Pérez\"></div><h2>Un subtítulo largo</h2><div>" + byline + "</div>" + FILLER + FILLER_2);
+        pages.put("marked as avatar", "<img class=\"avatar\" src=\"/ana.jpg\" alt=\"Foto de Ana Perez\"><h2>Subtítulo</h2><div>" + byline + "</div>" + FILLER + FILLER_2);
+        pages.put("linked to the author page", "<a href=\"/autores/ana/\"><img src=\"/ana.jpg\" alt=\"\"></a><h2>Subtítulo</h2><div>" + byline + "</div>" + FILLER + FILLER_2);
+        pages.put("already beside the name", "<div><img src=\"/ana.jpg\" alt=\"\"><span>Por " + ANA + "</span></div>" + FILLER + FILLER_2);
+        pages.put("lazy loaded", "<img data-src=\"/ana.jpg\" src=\"data:image/gif;base64,R0\" alt=\"Ana Pérez\"><h2>Subtítulo</h2><div>" + byline + "</div>" + FILLER + FILLER_2);
+        pages.put("in a box after the article", "<div>" + byline + "</div>" + FILLER + FILLER_2 + "<div class=\"bio\"><img src=\"/ana.jpg\" alt=\"Ana Pérez\"><p>Periodista.</p></div>");
+        pages.put("a name without link", "<img src=\"/ana.jpg\" alt=\"Ana Pérez\"><h2>Subtítulo</h2><p>By Ana Pérez</p>" + FILLER + FILLER_2);
+        pages.forEach((name, content) -> {
+            String clean = page(content);
+            assertThat(authorBlock(clean).child(0).attr("src")).as(name).isEqualTo("https://a.com/ana.jpg");
+            assertThat(occurrences(clean, "ana.jpg")).as(name).isEqualTo(1);
+        });
+    }
+
+    @Test
+    void anAuthorWithoutPhotoShowsNone() {
+        String clean = page("<div>Por " + ANA + "</div><img src=\"/luis.jpg\" alt=\"Luis Gómez\" class=\"avatar\">" + FILLER + FILLER_2);
+
+        assertThat(clean).doesNotContain("<img");
+        assertThat(authorBlock(clean).text()).isEqualTo("Por Ana Pérez");
+    }
+
+    @Test
+    void eachOfSeveralAuthorsGetsTheirPhoto() {
+        String clean = page("<img src=\"/luis.jpg\" alt=\"Luis Gómez\"><img src=\"/ana.jpg\" alt=\"Ana Pérez\"><h2>Subtítulo</h2>"
+                + "<p>Por Ana Pérez y Luis Gómez</p>" + FILLER + FILLER_2);
+
+        assertThat(authorBlock(clean).select("> img").eachAttr("alt")).containsExactly("Ana Pérez", "Luis Gómez");
+    }
+
+    @Test
+    void aPictureOfTheAuthorInsideTheArticleStaysThere() {
+        String clean = page("<div>Por " + ANA + "</div>" + FILLER + "<p>" + "Texto del artículo. ".repeat(15) + "</p>"
+                + PHOTO.formatted("Ana Pérez, en 2020.") + "<p><img src=\"/big.jpg\" alt=\"Ana Pérez\"></p>" + FILLER_2);
+
+        assertThat(photoIn(clean).closest("aside")).isNull();
+        assertThat(org.jsoup.Jsoup.parse(clean).select("p > img[src=https://a.com/big.jpg]")).hasSize(1);
+    }
+
+    private static final String SUMMARY = "El último informe anual sobre la realidad de los periodistas advierte del riesgo de una ruptura";
+
+    private org.jsoup.nodes.Element subtitle(String content) {
+        return org.jsoup.Jsoup.parse(page(content)).selectFirst("[role=doc-subtitle]");
+    }
+
+    @Test
+    void aLongHeadingBeforeTheTextIsTheSummary() {
+        for (String tag : java.util.List.of("h2", "h3", "h4")) {
+            String content = "<" + tag + ">" + SUMMARY + "</" + tag + ">" + PHOTO.formatted("Varios periódicos.") + FILLER + FILLER_2;
+            assertThat(subtitle(content).text()).as(tag).isEqualTo(SUMMARY);
+            assertThat(page(content)).as(tag).doesNotContain("<" + tag);
+        }
+    }
+
+    @Test
+    void aSummaryBesideTheBylineIsNotSmallPrint() {
+        String content = "<div><h2>Mi blog</h2><h2>Por " + ANA + "</h2><h2>" + SUMMARY + "</h2></div>" + FILLER + FILLER_2;
+
+        assertThat(subtitle(content).closest("aside")).isNull();
+        assertThat(authorBlock(page(content)).text()).isEqualTo("Mi blog Por Ana Pérez");
+    }
+
+    @Test
+    void sectionTitlesStayHeadings() {
+        assertThat(subtitle("<h2>Algunos datos</h2>" + FILLER + FILLER_2)).isNull();
+        assertThat(subtitle(FILLER + "<h2>" + SUMMARY + "</h2>" + FILLER_2)).isNull();
+        assertThat(subtitle("<ul><li><h2>" + SUMMARY + "</h2></li></ul>" + FILLER + FILLER_2)).isNull();
+    }
+
+    @Test
+    void onlyTheFirstLongHeadingIsTheSummary() {
+        String clean = page("<h2>" + SUMMARY + "</h2><h2>" + SUMMARY.replace("último", "primer") + " en el sector</h2>" + FILLER + FILLER_2);
+
+        assertThat(org.jsoup.Jsoup.parse(clean).select("[role=doc-subtitle]")).hasSize(1);
+        assertThat(org.jsoup.Jsoup.parse(clean).select("h2")).hasSize(1);
     }
 }

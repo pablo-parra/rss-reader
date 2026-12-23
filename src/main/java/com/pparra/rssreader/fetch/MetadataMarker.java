@@ -53,7 +53,8 @@ final class MetadataMarker {
                 + "jan|apr|aug|dec";
     }
 
-    static void mark(Element container) {
+    /** @param authorPhotos the page's photos by author name, see {@link AuthorPhotos#find} */
+    static void mark(Element container, Map<String, String> authorPhotos) {
         // Emptied meanwhile, so that captions do not count as (or towards) metadata text.
         Map<Element, List<Node>> photos = new IdentityHashMap<>();
         for (Element figure : container.select(CAPTIONED_PHOTO)) {
@@ -65,6 +66,7 @@ final class MetadataMarker {
         photos.forEach(Element::appendChildren);
         movePhotosOutOfMetadata(container);
         dropRepeatedBylines(container);
+        AuthorPhotos.place(container, authorPhotos);
     }
 
     /** Places every captioned photo that sits inside a metadata block right after that block. */
@@ -96,18 +98,6 @@ final class MetadataMarker {
             if (block.parent() != null && marked.stream().noneMatch(m -> m == block || isInside(block, m))) {
                 marked.removeIf(m -> isInside(m, block));
                 marked.add(block);
-            }
-        }
-        List<String> authors = new ArrayList<>();
-        for (Element block : marked) {
-            for (Element link : block.select("a")) {
-                authors.add(link.text().trim().toLowerCase(Locale.ROOT));
-            }
-        }
-        for (Element image : container.select("img")) {
-            if (!isInsideAny(image, marked) && !image.attr("alt").isBlank()
-                    && authors.contains(image.attr("alt").trim().toLowerCase(Locale.ROOT))) {
-                marked.add(image);
             }
         }
         for (Element block : marked) {
@@ -165,8 +155,45 @@ final class MetadataMarker {
 
     private static boolean besideADate(Element byline) {
         Element aside = byline.closest("aside");
-        return aside != null && aside.getAllElements().stream()
-                .anyMatch(element -> isDate(element, element.text().trim()));
+        return aside != null && hasDate(aside);
+    }
+
+    static boolean hasDate(Element block) {
+        return block.getAllElements().stream().anyMatch(element -> isDate(element, element.text().trim()));
+    }
+
+    static boolean isAuthorLink(Element link) {
+        return link.is("[rel~=author]") || AUTHOR_HREF.matcher(link.attr("href")).find();
+    }
+
+    /** Whether a block holds a byline, or an author link, and nothing else. */
+    static boolean isBylineOnly(Element block) {
+        String text = block.text().trim();
+        return isByline(block, text) || block.select("a").stream().anyMatch(a -> isAuthorLink(a) && a.text().trim().equals(text));
+    }
+
+    /** The authors a metadata block names: its author links, or else the names after "Por"/"By". */
+    static List<String> authorNames(Element block) {
+        List<String> names = new ArrayList<>();
+        for (Element link : block.select("a")) {
+            if (isAuthorLink(link) && !link.text().isBlank()) {
+                names.add(link.text().trim());
+            }
+        }
+        if (!names.isEmpty()) {
+            return names;
+        }
+        for (Element element : block.getAllElements()) {
+            var prefix = BYLINE_PREFIX.matcher(element.text().trim());
+            if (isInnermostByline(element) && prefix.matches()) {
+                for (String name : prefix.group(2).split("\\s*,\\s*|\\s+(?:y|e|and|&)\\s+")) {
+                    if (!name.isBlank()) {
+                        names.add(name.trim());
+                    }
+                }
+            }
+        }
+        return names;
     }
 
     /** Whether already marked content shows the author itself: an aside with a "By ..." line or an author-page link. */
@@ -187,10 +214,6 @@ final class MetadataMarker {
             }
         }
         return false;
-    }
-
-    private static boolean isInsideAny(Element element, List<Element> blocks) {
-        return blocks.stream().anyMatch(b -> b == element || isInside(element, b));
     }
 
     private static boolean inEdgeZone(int[] range, int total) {

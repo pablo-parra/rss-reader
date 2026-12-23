@@ -66,6 +66,9 @@ public class ContentExtractor {
             Set.of("avatar", "icon", "logo", "emoji", "sprite", "badge", "gravatar", "placeholder",
                     "author", "journalist", "byline", "profile");
 
+    private static final Set<String> NOT_A_PORTRAIT_TOKENS =
+            Set.of("icon", "logo", "emoji", "sprite", "badge", "placeholder");
+
     private static final List<String> NOISE_HEADINGS = List.of(
             "related", "related articles", "related posts", "related stories", "related reading",
             "read more", "read next", "read also", "also read", "more from", "more stories",
@@ -106,6 +109,7 @@ public class ContentExtractor {
 
     private static final Safelist SAFELIST = Safelist.relaxed()
             .addTags("figure", "figcaption", "aside")
+            .addAttributes("div", "role")
             .addEnforcedAttribute("a", "rel", "nofollow noopener noreferrer")
             .addEnforcedAttribute("a", "target", "_blank")
             .addEnforcedAttribute("img", "loading", "lazy")
@@ -129,6 +133,7 @@ public class ContentExtractor {
         Map<String, String> captionedImages = CaptionedImages.find(doc);
         Map<String, String> images = new HashMap<>(knownImages);
         images.putAll(captionedImages);
+        Map<String, String> authorPhotos = AuthorPhotos.find(doc);
 
         doc.select(STRIP_TAGS).remove();
         Element container = pickContainer(doc);
@@ -137,7 +142,7 @@ public class ContentExtractor {
         boolean markers = PAYWALL_MARKERS.stream().anyMatch(lower::contains);
 
         prependFeaturedImage(container);
-        cleanContainer(container, articleUrl, images);
+        cleanContainer(container, articleUrl, images, authorPhotos);
 
         String clean = Jsoup.clean(container.html(), baseUrl, SAFELIST);
         return new ExtractedContent(clean, container.text().length(), declaredPaywalled, markers, pageImage, captionedImages);
@@ -150,6 +155,8 @@ public class ContentExtractor {
         BoilerplateRemover.remove(body);
         CaptionedImages.repair(body, knownImages);
         MetadataMarker.movePhotosOutOfMetadata(body);
+        AuthorPhotos.place(body, AuthorPhotos.find(body));
+        SummaryMarker.mark(body);
         pruneEmpty(body);
         return Jsoup.clean(body.html(), baseUrl, SAFELIST);
     }
@@ -276,7 +283,8 @@ public class ContentExtractor {
         return best;
     }
 
-    private static void cleanContainer(Element container, String articleUrl, Map<String, String> images) {
+    private static void cleanContainer(
+            Element container, String articleUrl, Map<String, String> images, Map<String, String> authorPhotos) {
         int total = Math.max(1, container.text().length());
 
         container.select("h1").remove();
@@ -290,7 +298,8 @@ public class ContentExtractor {
         cleanImages(container);
         CaptionedImages.repair(container, images);
         pruneEmpty(container);
-        MetadataMarker.mark(container);
+        MetadataMarker.mark(container, authorPhotos);
+        SummaryMarker.mark(container);
     }
 
     private static void removeDescendants(Element container, Elements doomed) {
@@ -443,6 +452,19 @@ public class ContentExtractor {
         if (src.isBlank() || isNotContentImage(image, src)) {
             return null;
         }
+        return absoluteHttp(image, src);
+    }
+
+    /** Like {@link #contentImageUrl}, for an author's photo: "avatar" or "author" marks it rather than ruling it out. */
+    static String portraitUrl(Element image) {
+        String src = realImageUrl(image);
+        boolean unusable = src.isBlank() || isTiny(image.attr("width")) || isTiny(image.attr("height"))
+                || (TRACKING_IMAGE.matcher(src).find() && !src.contains("gravatar.com/avatar/"))
+                || hasToken(image, NOT_A_PORTRAIT_TOKENS);
+        return unusable ? null : absoluteHttp(image, src);
+    }
+
+    private static String absoluteHttp(Element image, String src) {
         String absolute = StringUtil.resolve(image.baseUri(), src);
         return absolute.startsWith("http://") || absolute.startsWith("https://") ? absolute : null;
     }

@@ -34,6 +34,8 @@ th, td { text-align: left; padding: .5rem; border-bottom: 1px solid #8884; verti
    text, not section titles, so they get the reading size (the summary semibold, a related link at normal weight). */
 .reader-content li > :is(h2, h3, h4, h5, h6) { font-size: 1em; line-height: inherit; font-weight: 600; margin: 0 0 .4em; }
 .reader-content li > :is(h2, h3, h4, h5, h6) a { font-weight: 400; }
+/* The summary under the title: reading size, only a little stronger than the text (see SummaryMarker) */
+.reader-content [role=doc-subtitle] { font-weight: 600; line-height: 1.5; margin: 0 0 1em; }
 .reader-content figcaption { font: .85rem/1.4 system-ui, sans-serif; opacity: .7; margin-top: .35rem; }
 .reader-content figcaption * { font: inherit; }
 .reader-content pre, .reader-content code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .9em; }
@@ -130,3 +132,6 @@ small.source-name { opacity: .8; }
 .reader-content aside div, .reader-content aside h2, .reader-content aside h3 { display: block; }
 .reader-content aside img { display: block; width: auto; max-width: 3rem; max-height: 3rem; border-radius: 50%; object-fit: cover; margin-bottom: .2rem; }
 .reader-content aside a { color: inherit; }
+/* The author's photo, placed first in the block, sits beside the name and date */
+.reader-content aside:has(> img:first-child) { display: flex; align-items: center; gap: .7rem; }
+.reader-content aside > img:first-child, .reader-content aside > img + img { flex: none; width: 3rem; height: 3rem; margin: 0; }
