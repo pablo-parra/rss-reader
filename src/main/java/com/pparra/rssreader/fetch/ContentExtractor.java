@@ -1,11 +1,14 @@
 package com.pparra.rssreader.fetch;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 import org.jsoup.Jsoup;
+import org.jsoup.internal.StringUtil;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 import org.jsoup.safety.Safelist;
@@ -24,7 +27,7 @@ public class ContentExtractor {
     private static final Pattern NOT_FREE =
             Pattern.compile("\"isAccessibleForFree\"\\s*:\\s*\"?false\"?", Pattern.CASE_INSENSITIVE);
     private static final Pattern TRACKING_IMAGE =
-            Pattern.compile("(?i)(pixel|tracking|spacer|beacon|1x1|blank\\.gif|gravatar\\.com)");
+            Pattern.compile("(?i)(pixel|tracking|spacer|beacon|(?<!\\d)1x1(?!\\d)|blank\\.gif|gravatar\\.com)");
 
     private static final List<String> PAYWALL_MARKERS = List.of(
             "subscribe to continue",
@@ -90,11 +93,20 @@ public class ContentExtractor {
             .addEnforcedAttribute("img", "referrerpolicy", "no-referrer");
 
     public ExtractedContent extract(String html, String baseUrl) {
+        return extract(html, baseUrl, Map.of());
+    }
+
+    /** @param knownImages images by caption (from another copy of the page), used where this copy lost the image */
+    public ExtractedContent extract(String html, String baseUrl, Map<String, String> knownImages) {
         Document doc = Jsoup.parse(html, baseUrl);
         boolean declaredPaywalled = doc.select("script[type=application/ld+json]").stream()
                 .anyMatch(script -> NOT_FREE.matcher(script.data()).find());
 
         String pageImage = pageImage(doc);
+        // Collected before stripping: the usable image of a lazy-loaded figure may sit in its <noscript>.
+        Map<String, String> captionedImages = CaptionedImages.find(doc);
+        Map<String, String> images = new HashMap<>(knownImages);
+        images.putAll(captionedImages);
 
         doc.select(STRIP_TAGS).remove();
         Element container = pickContainer(doc);
@@ -103,10 +115,19 @@ public class ContentExtractor {
         boolean markers = PAYWALL_MARKERS.stream().anyMatch(lower::contains);
 
         prependFeaturedImage(container);
-        cleanContainer(container);
+        cleanContainer(container, images);
 
         String clean = Jsoup.clean(container.html(), baseUrl, SAFELIST);
-        return new ExtractedContent(clean, container.text().length(), declaredPaywalled, markers, pageImage);
+        return new ExtractedContent(clean, container.text().length(), declaredPaywalled, markers, pageImage, captionedImages);
+    }
+
+    /** Applies the newer clean-ups to content that was extracted earlier, when its page can no longer be loaded. */
+    public String refresh(String extracted, String baseUrl, Map<String, String> knownImages) {
+        Element body = Jsoup.parseBodyFragment(extracted, baseUrl).body();
+        BoilerplateRemover.remove(body);
+        CaptionedImages.repair(body, knownImages);
+        pruneEmpty(body);
+        return Jsoup.clean(body.html(), baseUrl, SAFELIST);
     }
 
     /** The main image a whole HTML page declares, resolved against its URL, or null; see {@link #pageImage(Document)}. */
@@ -231,7 +252,7 @@ public class ContentExtractor {
         return best;
     }
 
-    private static void cleanContainer(Element container) {
+    private static void cleanContainer(Element container, Map<String, String> images) {
         int total = Math.max(1, container.text().length());
 
         container.select("h1").remove();
@@ -243,6 +264,7 @@ public class ContentExtractor {
         restoreParagraphs(container);
         RepeatedTextRemover.remove(container);
         cleanImages(container);
+        CaptionedImages.repair(container, images);
         pruneEmpty(container);
         MetadataMarker.mark(container);
     }
@@ -346,6 +368,16 @@ public class ContentExtractor {
                 image.attr("src", src);
             }
         }
+    }
+
+    /** The absolute URL of an image that belongs to the content, or null for placeholders, icons and trackers. */
+    static String contentImageUrl(Element image) {
+        String src = realImageUrl(image);
+        if (src.isBlank() || isNotContentImage(image, src)) {
+            return null;
+        }
+        String absolute = StringUtil.resolve(image.baseUri(), src);
+        return absolute.startsWith("http://") || absolute.startsWith("https://") ? absolute : null;
     }
 
     private static String realImageUrl(Element image) {

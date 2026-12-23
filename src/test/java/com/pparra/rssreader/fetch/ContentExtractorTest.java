@@ -644,4 +644,68 @@ class ContentExtractorTest {
 
         assertThat(extractor.extract(html, "https://a.com/x").html()).doesNotContain("<aside>");
     }
+
+    private static final String CAPTION_ONLY = "<figure><div><img src=\"data:image/gif;base64,R0\"></div>"
+            + "<figcaption>Silvia, en el plató.</figcaption></figure>";
+
+    @Test
+    void putsBackAnImageTheSnapshotLostUsingTheOriginalPagesCaption() {
+        String original = "<html><body><article>" + FILLER + "<figure><img class=\"lqip__placeholder\" data-src=\"/tiny.jpg\">"
+                + "<img src=\"/photo.jpg\"><figcaption> Silvia, en el plató. </figcaption></figure></article></body></html>";
+        var images = extractor.extract(original, "https://news.com/a").captionedImages();
+
+        String clean = extractor.extract("<html><body><article>" + FILLER + CAPTION_ONLY + FILLER_2
+                + "</article></body></html>", "https://archive.ph/x", images).html();
+
+        assertThat(clean).contains("src=\"https://news.com/photo.jpg\"").contains("<figcaption>");
+    }
+
+    @Test
+    void usesTheNoscriptImageOfALazyFigure() {
+        String clean = extractBody(FILLER + "<figure><img src=\"data:image/gif;base64,R0\"><noscript><img src=\"https://a.com/real.jpg\">"
+                + "</noscript><figcaption>Una foto.</figcaption></figure>" + FILLER_2);
+
+        assertThat(clean).contains("https://a.com/real.jpg");
+    }
+
+    @Test
+    void dropsACaptionWhoseImageCannotBeFound() {
+        assertThat(extractBody(FILLER + CAPTION_ONLY + FILLER_2)).doesNotContain("Silvia").doesNotContain("figure");
+    }
+
+    @Test
+    void keepsACaptionedTableOrCodeSampleWithoutImage() {
+        String clean = extractBody(FILLER + "<figure><table><tr><td>tiny</td><td>39M</td></tr></table><figcaption>Modelos.</figcaption></figure>"
+                + "<figure><pre>docker ps</pre><figcaption>Comando.</figcaption></figure>" + FILLER_2);
+
+        assertThat(clean).contains("39M").contains("Modelos.").contains("docker ps").contains("Comando.");
+    }
+
+    @Test
+    void aCropSizeContaining1x1IsNotATrackingPixel() {
+        String clean = extractBody(FILLER + "<p><img src=\"https://a.com/56x37:2261x1426/photo.jpg\"></p>"
+                + "<p><img src=\"https://a.com/1x1.gif\"></p>" + FILLER_2);
+
+        assertThat(clean).contains("photo.jpg").doesNotContain("1x1.gif");
+    }
+
+    @Test
+    void dropsWidgetPlaceholders() {
+        String clean = extractBody(FILLER + "<div><div>terms.loading</div></div><p>Loading...</p><p>Cargando vídeo…</p>"
+                + "<div><span>0:00</span> <span>/</span> <span>0:00</span></div>"
+                + "<figure><div>0:00</div><div>0:00</div><div>Speed 2x</div><div>Click and hold to fast-forward</div>"
+                + "<div>Video paused</div><div><span>Loading video</span><div>Loading</div></div></figure>" + FILLER_2);
+
+        assertThat(clean).doesNotContain("oading").doesNotContain("Cargando").doesNotContain("0:00").doesNotContain("Speed");
+    }
+
+    @Test
+    void keepsTextThatOnlyLooksLikeAPlaceholder() {
+        String clean = extractBody(FILLER + "<p>Loading the truck took hours.</p><p>compose.yml</p><p>atareao.es</p>"
+                + "<p>Pulsa <span>Loading</span> y espera.</p><p>12:30</p><pre>Loading...</pre>"
+                + "<div><img src=\"https://a.com/p.jpg\"><span>Loading</span></div>" + FILLER_2);
+
+        assertThat(clean).contains("Loading the truck").contains("compose.yml").contains("atareao.es")
+                .contains("<span>Loading</span> y espera").contains("12:30").contains("<pre>Loading...").contains("https://a.com/p.jpg");
+    }
 }

@@ -20,7 +20,7 @@ public class ArticleContentService {
 
     private static final Logger log = LoggerFactory.getLogger(ArticleContentService.class);
 
-    public static final int CONTENT_VERSION = 10;
+    public static final int CONTENT_VERSION = 11;
 
     private final ArticleService articleService;
     private final ArticleRepository articleRepository;
@@ -74,12 +74,21 @@ public class ArticleContentService {
             });
             return;
         }
-        ContentAttempt snapshot = archiveClient.fetchSnapshot(article.getUrl());
+        ContentAttempt snapshot = archiveClient.fetchSnapshot(article.getUrl(), original.captionedImages());
         if (snapshot.html().isPresent()) {
             log.info("Article {} ({}): original not readable ({}), using archive.ph snapshot",
                     article.getId(), article.getUrl(), original.failure());
             store(articleId, article, fresh -> {
                 fresh.cacheContent(snapshot.html().get(), ContentOrigin.ARCHIVE, Instant.now(), CONTENT_VERSION);
+                fresh.replaceImage(original.imageUrl());
+            });
+        } else if (article.getContentHtml() != null) {
+            // Text that was read once is never replaced by an error: the saved copy is cleaned and kept.
+            log.info("Article {} ({}) could not be loaded again, keeping the saved text. Original page: {}. archive.ph: {}",
+                    article.getId(), article.getUrl(), original.failure(), snapshot.failure());
+            String kept = extractor.refresh(article.getContentHtml(), article.getUrl(), original.captionedImages());
+            store(articleId, article, fresh -> {
+                fresh.cacheContent(kept, article.getContentOrigin(), Instant.now(), CONTENT_VERSION);
                 fresh.replaceImage(original.imageUrl());
             });
         } else {

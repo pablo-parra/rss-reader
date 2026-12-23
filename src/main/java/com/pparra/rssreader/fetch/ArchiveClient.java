@@ -1,6 +1,7 @@
 package com.pparra.rssreader.fetch;
 
 import java.io.IOException;
+import java.util.Map;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -27,7 +28,8 @@ public class ArchiveClient {
         return baseUrl + "/newest/" + originalUrl.replaceFirst("#.*$", "");
     }
 
-    public ContentAttempt fetchSnapshot(String originalUrl) {
+    /** @param captionedImages images of the original page by caption, for the ones the snapshot is missing */
+    public ContentAttempt fetchSnapshot(String originalUrl, Map<String, String> captionedImages) {
         FetchedPage page;
         try {
             page = http.get(lookupUrl(originalUrl));
@@ -43,7 +45,7 @@ public class ArchiveClient {
         if (!page.isSuccess()) {
             return ContentAttempt.failed("HTTP " + page.status());
         }
-        ExtractedContent content = extractor.extract(page.body(), page.finalUrl());
+        ExtractedContent content = extractor.extract(page.body(), page.finalUrl(), captionedImages);
         if (content.textLength() < minTextLength) {
             return ContentAttempt.failed("snapshot too short (" + content.textLength() + " characters)");
         }

@@ -8,7 +8,8 @@ import org.jsoup.nodes.Element;
 
 /**
  * Removes the site's own promotional lines that end up inside the article text: "add us to Google" buttons, "report
- * an error" links, "exclusive" labels and membership calls to action. archive.ph snapshots strip class names, so the
+ * an error" links, "exclusive" labels, membership calls to action, and the text that widgets show before their script
+ * runs ("Loading...", an untranslated "terms.loading" key, a player's "0:00 / 0:00"). archive.ph snapshots strip class names, so the
  * lines are recognised by what they say. A line goes only when it is the whole text of its element (or, for a call to
  * action, a short block around it), so an article that merely mentions one of these phrases keeps its text.
  */
@@ -25,6 +26,14 @@ final class BoilerplateRemover {
             Pattern.compile("^he visto un error$"),
             Pattern.compile("^ec exclusivo$"));
     private static final List<String> CALLS_TO_ACTION = List.of("hazte socio", "hazte socia", "hazte suscriptor");
+    /** "Loading...", "Cargando vídeo" or a translation key such as "terms.loading", as the whole text of a block. */
+    private static final Pattern LOADING = Pattern.compile(
+            "(?iu)^(?:[\\w-]+[._])*(?:loading|cargando|carregando|chargement)"
+                    + "(?: (?:video|vídeo|audio|player|content|contenido|comments|comentarios))?\\s*[.…]*$");
+    /** Controls of an audio or video player that never started, normalized. */
+    private static final Pattern IDLE_PLAYER = Pattern.compile(
+            "^(?:(?:0 00 0 00|speed \\d+(?: \\d+)?x|click and hold to fast forward|video paused|loading video|loading)(?: |$))+$");
+    private static final String PLACEHOLDER_BLOCKS = "p, div, section, figure";
     private static final String BLOCKS = "p, li, div, h2, h3, h4, h5, h6, blockquote";
 
     private BoilerplateRemover() {
@@ -39,7 +48,8 @@ final class BoilerplateRemover {
             }
             String text = normalize(element.text());
             boolean promo = WHOLE_TEXT.stream().anyMatch(p -> p.matcher(text).matches())
-                    || (isInnermostBlockWithCallToAction(element, text));
+                    || isWidgetPlaceholder(element, text)
+                    || isInnermostBlockWithCallToAction(element, text);
             if (promo) {
                 doomed.add(element);
             }
@@ -50,6 +60,11 @@ final class BoilerplateRemover {
             element.remove();
         }
         return removed;
+    }
+
+    private static boolean isWidgetPlaceholder(Element element, String text) {
+        return element.is(PLACEHOLDER_BLOCKS) && element.select("img").isEmpty()
+                && (LOADING.matcher(element.text().trim()).matches() || IDLE_PLAYER.matcher(text).matches());
     }
 
     private static boolean isInnermostBlockWithCallToAction(Element element, String text) {

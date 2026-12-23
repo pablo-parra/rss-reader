@@ -1,7 +1,9 @@
 package com.pparra.rssreader.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -15,6 +17,7 @@ import com.pparra.rssreader.fetch.ContentAttempt;
 import com.pparra.rssreader.fetch.ContentExtractor;
 import com.pparra.rssreader.repository.ArticleRepository;
 import java.time.Instant;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -45,14 +48,14 @@ class ArticleContentServiceTest {
 
         assertThat(content.origin()).isEqualTo(ContentOrigin.ORIGINAL);
         assertThat(content.html()).isEqualTo("<p>original</p>");
-        verify(archiveClient, never()).fetchSnapshot(anyString());
+        verify(archiveClient, never()).fetchSnapshot(anyString(), any());
         verify(repository).save(article);
     }
 
     @Test
     void fallsBackToArchiveWhenOriginalBlocked() {
         when(contentFetcher.fetchReadable(anyString())).thenReturn(ContentAttempt.failed("reason"));
-        when(archiveClient.fetchSnapshot("https://news.com/a")).thenReturn(ContentAttempt.success("<p>snapshot</p>"));
+        when(archiveClient.fetchSnapshot(eq("https://news.com/a"), any())).thenReturn(ContentAttempt.success("<p>snapshot</p>"));
 
         ArticleContent content = service.load(10L);
 
@@ -63,7 +66,7 @@ class ArticleContentServiceTest {
     @Test
     void marksUnavailableWhenBothFail() {
         when(contentFetcher.fetchReadable(anyString())).thenReturn(ContentAttempt.failed("reason"));
-        when(archiveClient.fetchSnapshot(anyString())).thenReturn(ContentAttempt.failed("reason"));
+        when(archiveClient.fetchSnapshot(anyString(), any())).thenReturn(ContentAttempt.failed("reason"));
 
         ArticleContent content = service.load(10L);
 
@@ -91,6 +94,30 @@ class ArticleContentServiceTest {
 
         assertThat(content.html()).isEqualTo("<p>clean</p>");
         assertThat(article.getContentVersion()).isEqualTo(ArticleContentService.CONTENT_VERSION);
+    }
+
+    @Test
+    void savedTextIsCleanedAndKeptWhenItCannotBeLoadedAgain() {
+        article.cacheContent("<p>saved text</p><p>terms.loading</p><figure><figcaption>A photo.</figcaption></figure>",
+                ContentOrigin.ARCHIVE, Instant.now(), ArticleContentService.CONTENT_VERSION - 1);
+        when(contentFetcher.fetchReadable(anyString()))
+                .thenReturn(ContentAttempt.failed("paywall", null, Map.of("a photo", "https://news.com/photo.jpg")));
+        when(archiveClient.fetchSnapshot(anyString(), any())).thenReturn(ContentAttempt.failed("a check"));
+
+        ArticleContent content = service.load(10L);
+
+        assertThat(content.origin()).isEqualTo(ContentOrigin.ARCHIVE);
+        assertThat(content.html()).contains("saved text").contains("https://news.com/photo.jpg").doesNotContain("terms.loading");
+        assertThat(article.getContentVersion()).isEqualTo(ArticleContentService.CONTENT_VERSION);
+    }
+
+    @Test
+    void theSnapshotGetsTheImagesOfThePaywalledPage() {
+        Map<String, String> images = Map.of("a photo", "https://news.com/photo.jpg");
+        when(contentFetcher.fetchReadable(anyString())).thenReturn(ContentAttempt.failed("paywall", null, images));
+        when(archiveClient.fetchSnapshot("https://news.com/a", images)).thenReturn(ContentAttempt.success("<p>snapshot</p>"));
+
+        assertThat(service.load(10L).html()).isEqualTo("<p>snapshot</p>");
     }
 
     @Test
@@ -125,7 +152,7 @@ class ArticleContentServiceTest {
         assertThat(content.origin()).isEqualTo(ContentOrigin.FEED);
         assertThat(content.html()).contains("full paragraph delivered inside the feed").contains("https://news.com/photo.jpg");
         verify(contentFetcher, never()).fetchReadable(anyString());
-        verify(archiveClient, never()).fetchSnapshot(anyString());
+        verify(archiveClient, never()).fetchSnapshot(anyString(), any());
         verify(repository).save(article);
     }
 
@@ -151,7 +178,7 @@ class ArticleContentServiceTest {
     void whenBothFeedExcerptAndPageFailTheArticleIsUnavailableWithAReason() {
         article.attachFeedContent("<p>teaser</p>");
         when(contentFetcher.fetchReadable(anyString())).thenReturn(ContentAttempt.failed("blocked by a bot challenge"));
-        when(archiveClient.fetchSnapshot(anyString())).thenReturn(ContentAttempt.failed("no snapshot exists"));
+        when(archiveClient.fetchSnapshot(anyString(), any())).thenReturn(ContentAttempt.failed("no snapshot exists"));
 
         ArticleContent content = service.load(10L);
 
@@ -215,7 +242,7 @@ class ArticleContentServiceTest {
         article.useImageIfMissing("https://news.com/author-photo.jpg");
         when(contentFetcher.fetchReadable("https://news.com/a"))
                 .thenReturn(ContentAttempt.failed("the page declares a paywall", "https://news.com/main.jpg"));
-        when(archiveClient.fetchSnapshot("https://news.com/a")).thenReturn(ContentAttempt.success("<p>snapshot</p>"));
+        when(archiveClient.fetchSnapshot(eq("https://news.com/a"), any())).thenReturn(ContentAttempt.success("<p>snapshot</p>"));
 
         ArticleContent content = service.load(10L);
 
